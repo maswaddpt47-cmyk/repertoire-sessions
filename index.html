@@ -15,13 +15,15 @@ h1 { font-size: 1.5rem; margin: 0 0 16px; }
 form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 input[type=search], select { font: inherit; color: inherit; background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; padding: 10px 12px; }
 input[type=search] { flex: 1 1 280px; min-width: 0; }
+button { font: inherit; color: var(--accent); background: var(--carte); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+#commits:not(:empty) { margin-bottom: 24px; }
 select { max-width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #etat { color: var(--doux); margin: 14px 0; }
-#liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-#liste li { background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; padding: 12px 14px; overflow-wrap: anywhere; }
-#liste h2 { font-size: 1.05rem; margin: 0; }
-#liste p { margin: 4px 0 0; }
+#liste, #commits { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+#liste li, #commits li { background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; padding: 12px 14px; overflow-wrap: anywhere; }
+#liste h2, #commits h2 { font-size: 1.05rem; margin: 0; }
+#liste p, #commits p { margin: 4px 0 0; }
 .compte { color: var(--accent); font-weight: 600; }
 .doux { color: var(--doux); font-size: .92rem; }
 mark { background: var(--marque); color: inherit; }
@@ -37,14 +39,21 @@ a { color: var(--accent); }
   <label><input type="checkbox" id="sansArchives"> Masquer les archivées</label>
 </form>
 <p id="etat" role="status">Chargement…</p>
+<p><button type="button" id="btnCommits">Chercher aussi dans les commits GitHub</button></p>
+<p id="etatCommits" class="doux" role="status"></p>
+<ul id="commits"></ul>
 <ul id="liste"></ul>
 <p class="doux">Source : <a href="https://github.com/maswaddpt47-cmyk/MD-LIB/blob/main/REPERTOIRE.md">REPERTOIRE.md</a>, relu à chaque ouverture (délai possible : environ 5 minutes).</p>
 </main>
 <script>
 const SOURCE = 'https://raw.githubusercontent.com/maswaddpt47-cmyk/MD-LIB/main/REPERTOIRE.md';
 const COLONNES = ['Sujet', 'Session (titre)', 'Compte', 'Dépôts concernés', 'Dernière activité', 'État'];
+// Mots absents du répertoire, mais cités dans le code public d'un projet : sujet -> mots (vérifié le 29/12/2026).
+const REPERES = { GDINV2: 'Cité Sco Fumel, cité scolaire de Fumel, collège Jean Monnet' };
+const MOTS_VIDES = new Set(['a', 'au', 'aux', 'd', 'de', 'des', 'du', 'en', 'et', 'l', 'la', 'le', 'les', 'ou', 'pour', 'sur', 'un', 'une']);
+const COMMITS = 'https://api.github.com/search/commits?per_page=30&sort=author-date&q=';
 const $ = id => document.getElementById(id);
-let sessions = [], ignorees = 0, majLe = '';
+let sessions = [], ignorees = 0, majLe = '', demande = 0;
 
 // Sans accents ni majuscules, un caractère pour un caractère (nécessaire au surlignage).
 const simplifier = t => Array.from(t, c => {
@@ -65,9 +74,10 @@ function lire(texte) {
     if (c.length !== COLONNES.length) { ignorees++; continue; }
     const [sujet, titre, compte, depots, date, etat] = c;
     const d = date.match(/^(\d{2})\/(\d{2})\/(\d{4})(?: (\d{2}:\d{2}))?/);
-    sessions.push({ sujet, titre, compte, depots, date, etat,
+    const repere = sujet.split(', ').map(x => REPERES[x]).filter(Boolean).join(', ');
+    sessions.push({ sujet, repere, titre, compte, depots, date, etat,
       tri: d ? d[3] + d[2] + d[1] + (d[4] || '') : '',
-      index: simplifier(c.join(' ')) });
+      index: simplifier(c.join(' ')), indexRepere: simplifier(repere) });
   }
   sessions.sort((a, b) => b.tri.localeCompare(a.tri));
   majLe = (texte.match(/Mis à jour le (\d{2}\/\d{2}\/\d{4})/) || [])[1] || '';
@@ -91,23 +101,84 @@ function surligner(noeud, texte, mots) {
   return noeud;
 }
 
+// Chaque mot compte séparément ; les mots de liaison sont ignorés s'il en reste d'autres.
+function decouper(saisie) {
+  const tous = [...new Set(simplifier(saisie).split(/[\s,;'’"]+/).filter(Boolean))];
+  const utiles = tous.filter(m => !MOTS_VIDES.has(m));
+  return utiles.length ? utiles : tous;
+}
+
 function afficher() {
-  const mots = simplifier($('q').value).split(/\s+/).filter(Boolean);
+  const mots = decouper($('q').value);
   const compte = $('compte').value, sans = $('sansArchives').checked;
-  const vus = sessions.filter(s => (!compte || s.compte === compte)
-    && !(sans && /archivée/i.test(s.etat)) && mots.every(m => s.index.includes(m)));
+  // Les sessions qui contiennent le plus de mots passent devant, puis les plus récentes (tri stable).
+  const vus = sessions.filter(s => (!compte || s.compte === compte) && !(sans && /archivée/i.test(s.etat)))
+    .map(s => ({ s, note: mots.filter(m => s.index.includes(m) || s.indexRepere.includes(m)).length }))
+    .filter(x => !mots.length || x.note).sort((a, b) => b.note - a.note).map(x => x.s);
   const el = (nom, classe) => { const e = document.createElement(nom); if (classe) e.className = classe; return e; };
   $('liste').replaceChildren(...vus.map(s => {
     const li = el('li'), infos = el('p'), bas = el('p', 'doux');
     infos.append(surligner(el('span', 'compte'), s.compte, mots), ' · ', surligner(el('span'), s.date, mots));
     surligner(bas, s.sujet + ' · ' + s.depots + ' · ' + s.etat, mots);
     li.append(surligner(el('h2'), s.titre, mots), infos, bas);
+    if (mots.some(m => s.indexRepere.includes(m) && !s.index.includes(m)))
+      li.append(surligner(el('p', 'doux'), 'Piste, non confirmée : ce projet cite ' + s.repere, mots));
     return li;
   }));
   $('etat').textContent = (vus.length ? vus.length + ' session' + (vus.length > 1 ? 's' : '') + ' sur ' + sessions.length
-      : 'Aucune session ne correspond. Essaie un autre mot ou retire un filtre.')
+      : 'Aucune session ne correspond : le répertoire contient les titres, sujets et dépôts, pas le texte des conversations')
     + (majLe ? ' · répertoire mis à jour le ' + majLe : '')
     + (ignorees ? ' · ' + ignorees + ' ligne(s) mal formée(s) non affichée(s)' : '');
+}
+
+// Second moyen : les messages de commit publics, qui portent souvent le lien de la session Claude.
+async function chercherCommits() {
+  const mots = decouper($('q').value).slice(0, 5), n = ++demande, zone = $('commits');
+  if (!mots.length) { $('etatCommits').textContent = 'Saisis d’abord un mot.'; return; }
+  zone.replaceChildren(); $('etatCommits').textContent = 'Recherche dans les commits…';
+  try {
+    const listes = await Promise.all(mots.map(async m => {
+      let r;
+      try { r = await fetch(COMMITS + encodeURIComponent(m + ' user:maswaddpt47-cmyk')); }
+      catch { throw new Error('GitHub est injoignable : vérifie la connexion, ou un blocage par le réseau.'); }
+      if (r.status === 403 || r.status === 429) throw new Error('GitHub refuse pour le moment (' + r.status + ') : trop de recherches, réessaie dans une minute.');
+      if (!r.ok) throw new Error('GitHub a répondu avec une erreur (' + r.status + ').');
+      return (await r.json()).items;
+    }));
+    if (n !== demande) return;
+    const groupes = new Map();
+    for (const c of new Map(listes.flat().map(c => [c.html_url, c])).values()) {
+      const lien = (c.commit.message.match(/https:\/\/claude\.ai\/code\/session_\w+/) || [])[0] || '';
+      const cle = lien || c.repository.name;
+      if (!groupes.has(cle)) groupes.set(cle, { lien, depots: new Set(), commits: [] });
+      groupes.get(cle).depots.add(c.repository.name);
+      groupes.get(cle).commits.push(c);
+    }
+    const jour = c => new Date(c.commit.author.date);
+    const tri = [...groupes.values()];
+    for (const g of tri) g.commits.sort((a, b) => jour(b) - jour(a));
+    tri.sort((a, b) => !!b.lien - !!a.lien || jour(b.commits[0]) - jour(a.commits[0]));
+    zone.replaceChildren(...tri.map(g => {
+      const li = document.createElement('li'), h = document.createElement('h2');
+      h.textContent = [...g.depots].join(', ');
+      li.append(h);
+      const p = document.createElement('p');
+      if (g.lien) {
+        const a = document.createElement('a');
+        a.href = g.lien; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Ouvrir la session Claude';
+        p.append(a, ' (avec le compte qui l’a créée)');
+      } else p.append('Session non indiquée dans ces commits');
+      li.append(p);
+      for (const c of g.commits.slice(0, 3)) {
+        const l = document.createElement('p'); l.className = 'doux';
+        surligner(l, jour(c).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) + ' · ' + c.commit.message.split('\n')[0], mots);
+        li.append(l);
+      }
+      if (g.commits.length > 3) { const l = document.createElement('p'); l.className = 'doux'; l.textContent = '+ ' + (g.commits.length - 3) + ' autre(s) commit(s)'; li.append(l); }
+      return li;
+    }));
+    $('etatCommits').textContent = tri.length ? 'Trouvé dans les commits (30 par mot au plus) :' : 'Rien dans les commits publics non plus.';
+  } catch (e) { if (n === demande) $('etatCommits').textContent = e.message; }
 }
 
 async function charger() {
@@ -122,7 +193,11 @@ async function charger() {
 }
 
 $('recherche').addEventListener('submit', e => e.preventDefault());
-$('recherche').addEventListener('input', () => { if (sessions.length) afficher(); });
+$('recherche').addEventListener('input', () => {
+  demande++; $('commits').replaceChildren(); $('etatCommits').textContent = '';
+  if (sessions.length) afficher();
+});
+$('btnCommits').addEventListener('click', chercherCommits);
 charger().catch(e => { $('etat').textContent = e.message; });
 </script>
 </body>
