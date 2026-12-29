@@ -74,8 +74,8 @@ function lire(texte) {
     if (!l.startsWith('|')) continue;
     const c = cellules(l);
     if (c.length !== COLONNES.length) { ignorees++; continue; }
-    // Un titre écrit [Titre](adresse) porte le lien de la session ; seuls Claude, ChatGPT et l'appli Codex sont acceptés.
-    const l2 = c[1].match(/^\[(.+)\]\((https:\/\/(?:claude\.ai|chatgpt\.com)\/[^\s)]+|codex:\/\/threads\/[\w-]+)\)$/);
+    // Un titre écrit [Titre](adresse) porte le lien de la session ; seules les adresses web de Claude et ChatGPT sont acceptées.
+    const l2 = c[1].match(/^\[(.+)\]\((https:\/\/(?:claude\.ai|chatgpt\.com)\/[^\s)]+)\)$/);
     if (l2) c[1] = l2[1];
     const url = l2 ? l2[2] : '';
     const [sujet, titre, compte, depots, date, etat] = c;
@@ -130,13 +130,11 @@ function afficher() {
     if (s.url) {
       const a = el('a');
       a.href = s.url;
-      if (s.url.startsWith('https:')) { a.target = '_blank'; a.rel = 'noopener'; }
+      a.target = '_blank'; a.rel = 'noopener';
       h.append(surligner(a, s.titre, mots));
     } else surligner(h, s.titre, mots);
     li.append(h, infos, bas);
-    const appli = s.url.startsWith('codex:');
-    if (appli) { const n = el('p', 'doux'); n.textContent = 'Ce lien ne marche que si l’appli Codex est installée sur cet ordinateur. Sinon, copie le titre et cherche-le dans ChatGPT.'; li.append(n); }
-    if (!s.url || appli) {
+    if (!s.url) {
       const b = el('button', 'copier');
       b.type = 'button'; b.textContent = 'Copier le titre';
       b.setAttribute('aria-label', 'Copier le titre ' + s.titre);
