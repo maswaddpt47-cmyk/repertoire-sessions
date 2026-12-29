@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Répertoire des sessions</title>
+<style>
+:root { color-scheme: light dark; --fond:#f6f7f8; --carte:#fff; --texte:#1c2126; --doux:#59636e; --bord:#d5dae0; --accent:#1f6391; --marque:#ffe28a; }
+@media (prefers-color-scheme: dark) { :root { --fond:#15191d; --carte:#1f252b; --texte:#e8ebee; --doux:#a5afb9; --bord:#39424b; --accent:#83c0ea; --marque:#6b5510; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.45 system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 1.5rem; margin: 0 0 16px; }
+form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+input[type=search], select { font: inherit; color: inherit; background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; padding: 10px 12px; }
+input[type=search] { flex: 1 1 280px; min-width: 0; }
+select { max-width: 100%; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#etat { color: var(--doux); margin: 14px 0; }
+#liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+#liste li { background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; padding: 12px 14px; overflow-wrap: anywhere; }
+#liste h2 { font-size: 1.05rem; margin: 0; }
+#liste p { margin: 4px 0 0; }
+.compte { color: var(--accent); font-weight: 600; }
+.doux { color: var(--doux); font-size: .92rem; }
+mark { background: var(--marque); color: inherit; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+<h1>Répertoire des sessions</h1>
+<form id="recherche" role="search">
+  <input type="search" id="q" aria-label="Rechercher" placeholder="Sujet, titre, dépôt, date…" autocomplete="off" autofocus>
+  <select id="compte" aria-label="Compte"><option value="">Tous les comptes</option></select>
+  <label><input type="checkbox" id="sansArchives"> Masquer les archivées</label>
+</form>
+<p id="etat" role="status">Chargement…</p>
+<ul id="liste"></ul>
+<p class="doux">Source : <a href="https://github.com/maswaddpt47-cmyk/MD-LIB/blob/main/REPERTOIRE.md">REPERTOIRE.md</a>, relu à chaque ouverture (délai possible : environ 5 minutes).</p>
+</main>
+<script>
+const SOURCE = 'https://raw.githubusercontent.com/maswaddpt47-cmyk/MD-LIB/main/REPERTOIRE.md';
+const COLONNES = ['Sujet', 'Session (titre)', 'Compte', 'Dépôts concernés', 'Dernière activité', 'État'];
+const $ = id => document.getElementById(id);
+let sessions = [], ignorees = 0, majLe = '';
+
+// Sans accents ni majuscules, un caractère pour un caractère (nécessaire au surlignage).
+const simplifier = t => Array.from(t, c => {
+  const s = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return s.length === c.length ? s : c;
+}).join('');
+
+const cellules = ligne => ligne.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+
+function lire(texte) {
+  const lignes = texte.split(/\r?\n/);
+  const debut = lignes.findIndex(l => l.startsWith('|') && COLONNES.every((c, i) => cellules(l)[i] === c));
+  if (debut < 0) throw new Error('Le tableau attendu est introuvable dans REPERTOIRE.md : son format a changé.');
+  sessions = []; ignorees = 0;
+  for (const l of lignes.slice(debut + 2)) {
+    if (!l.startsWith('|')) continue;
+    const c = cellules(l);
+    if (c.length !== COLONNES.length) { ignorees++; continue; }
+    const [sujet, titre, compte, depots, date, etat] = c;
+    const d = date.match(/^(\d{2})\/(\d{2})\/(\d{4})(?: (\d{2}:\d{2}))?/);
+    sessions.push({ sujet, titre, compte, depots, date, etat,
+      tri: d ? d[3] + d[2] + d[1] + (d[4] || '') : '',
+      index: simplifier(c.join(' ')) });
+  }
+  sessions.sort((a, b) => b.tri.localeCompare(a.tri));
+  majLe = (texte.match(/Mis à jour le (\d{2}\/\d{2}\/\d{4})/) || [])[1] || '';
+}
+
+function surligner(noeud, texte, mots) {
+  const s = simplifier(texte), zones = [];
+  for (const m of mots) for (let i = s.indexOf(m); i >= 0; i = s.indexOf(m, i + m.length)) zones.push([i, i + m.length]);
+  zones.sort((a, b) => a[0] - b[0]);
+  let pos = 0;
+  for (const [a, b] of zones) {
+    if (b <= pos) continue;
+    const de = Math.max(a, pos);
+    noeud.append(texte.slice(pos, de));
+    const mk = document.createElement('mark');
+    mk.textContent = texte.slice(de, b);
+    noeud.append(mk);
+    pos = b;
+  }
+  noeud.append(texte.slice(pos));
+  return noeud;
+}
+
+function afficher() {
+  const mots = simplifier($('q').value).split(/\s+/).filter(Boolean);
+  const compte = $('compte').value, sans = $('sansArchives').checked;
+  const vus = sessions.filter(s => (!compte || s.compte === compte)
+    && !(sans && /archivée/i.test(s.etat)) && mots.every(m => s.index.includes(m)));
+  const el = (nom, classe) => { const e = document.createElement(nom); if (classe) e.className = classe; return e; };
+  $('liste').replaceChildren(...vus.map(s => {
+    const li = el('li'), infos = el('p'), bas = el('p', 'doux');
+    infos.append(surligner(el('span', 'compte'), s.compte, mots), ' · ', surligner(el('span'), s.date, mots));
+    surligner(bas, s.sujet + ' · ' + s.depots + ' · ' + s.etat, mots);
+    li.append(surligner(el('h2'), s.titre, mots), infos, bas);
+    return li;
+  }));
+  $('etat').textContent = (vus.length ? vus.length + ' session' + (vus.length > 1 ? 's' : '') + ' sur ' + sessions.length
+      : 'Aucune session ne correspond. Essaie un autre mot ou retire un filtre.')
+    + (majLe ? ' · répertoire mis à jour le ' + majLe : '')
+    + (ignorees ? ' · ' + ignorees + ' ligne(s) mal formée(s) non affichée(s)' : '');
+}
+
+async function charger() {
+  let r;
+  try { r = await fetch(SOURCE, { cache: 'no-cache' }); }
+  catch { throw new Error('GitHub est injoignable : vérifie la connexion, ou un blocage par le réseau.'); }
+  if (r.status === 404) throw new Error('REPERTOIRE.md est introuvable (404) : fichier déplacé ou dépôt devenu privé.');
+  if (!r.ok) throw new Error('GitHub a répondu avec une erreur (' + r.status + '). Réessaie plus tard.');
+  lire(await r.text());
+  for (const c of [...new Set(sessions.map(s => s.compte))].sort()) $('compte').add(new Option(c, c));
+  afficher();
+}
+
+$('recherche').addEventListener('submit', e => e.preventDefault());
+$('recherche').addEventListener('input', () => { if (sessions.length) afficher(); });
+charger().catch(e => { $('etat').textContent = e.message; });
+</script>
+</body>
+</html>
