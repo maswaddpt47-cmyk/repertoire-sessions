@@ -44,7 +44,7 @@ a { color: var(--accent); }
 <p id="etatCommits" class="doux" role="status"></p>
 <ul id="commits"></ul>
 <ul id="liste"></ul>
-<p class="doux">Un titre en lien ouvre la session, à condition d’être connecté au compte indiqué (pour Codex : sur l’ordinateur où l’appli contient la session). Sans lien, copie le titre et cherche-le dans Claude Code ou Codex.</p>
+<p class="doux">Un titre en lien ouvre la session, à condition d’être connecté au compte indiqué. Sans lien, copie le titre et cherche-le dans Claude Code ou ChatGPT.</p>
 <p class="doux">Source : <a href="https://github.com/maswaddpt47-cmyk/MD-LIB/blob/main/REPERTOIRE.md">REPERTOIRE.md</a>, relu à chaque ouverture (délai possible : environ 5 minutes).</p>
 </main>
 <script>
@@ -134,7 +134,9 @@ function afficher() {
       h.append(surligner(a, s.titre, mots));
     } else surligner(h, s.titre, mots);
     li.append(h, infos, bas);
-    if (!s.url) {
+    const appli = s.url.startsWith('codex:');
+    if (appli) { const n = el('p', 'doux'); n.textContent = 'Ce lien ne marche que si l’appli Codex est installée sur cet ordinateur. Sinon, copie le titre et cherche-le dans ChatGPT.'; li.append(n); }
+    if (!s.url || appli) {
       const b = el('button', 'copier');
       b.type = 'button'; b.textContent = 'Copier le titre';
       b.setAttribute('aria-label', 'Copier le titre ' + s.titre);
