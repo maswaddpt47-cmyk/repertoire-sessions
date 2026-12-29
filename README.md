@@ -6,6 +6,8 @@ Page de recherche du répertoire des sessions Claude et Codex.
   double-clic ou se dépose sur n'importe quel hébergement.
 - Données : `REPERTOIRE.md` de MD-LIB, relu à chaque ouverture. Rien n'est copié
   ici ; la mise à jour vient de la règle 32 de MD-LIB (passation).
+- Titre écrit `[Titre](adresse)` dans `REPERTOIRE.md` : il ouvre la session. Sinon,
+  un bouton copie le titre.
 - Recherche mot par mot : une session sort dès qu'un mot correspond, celles qui
   en contiennent le plus passent devant.
 - `REPERES` dans `index.html` : mots cités par un projet mais absents du répertoire.
